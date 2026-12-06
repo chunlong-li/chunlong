@@ -1,0 +1,18 @@
+# 构建产物
+build/
+.gradle/
+local.properties
+*.apk
+*.aab
+
+# 签名证书：本地保留，不进仓库（换证书会导致无法覆盖升级）
+keystore/*.jks
+keystore/*.pass
+
+# 系统垃圾
+.DS_Store
+*.iml
+.idea/
+
+# 本机环境文件（工具链/网关路径，不进仓库）
+scripts/local.env

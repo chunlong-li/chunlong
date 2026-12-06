@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.Chunlong" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/brand</item>
+        <item name="android:statusBarColor">@color/cream</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <!-- 添加应用 / 设置：白底、无标题栏 -->
+    <style name="Theme.Chunlong.Plain" parent="Theme.Chunlong">
+        <item name="android:windowBackground">#F7F9FC</item>
+    </style>
+</resources>

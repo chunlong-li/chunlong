@@ -1,0 +1,12 @@
+# 开源导出时额外排除（export-clean.sh 会读这个文件）
+# 签名材料一律不进仓库：keystore 换了就换了，重新生成即可
+keystore/
+keystore/*
+*.jks
+*.keystore
+*.pass
+local.properties
+*.apk
+*.iml
+.idea/
+scripts/local.env

@@ -1,0 +1,73 @@
+<resources>
+    <string name="app_name">春龙开源</string>
+
+    <!-- 首页 -->
+    <string name="home_hint">点左侧箭头，添加你的第一个应用</string>
+    <string name="home_hint_multi">点左侧箭头，切换你要用的应用</string>
+    <string name="home_add">＋ 添加应用</string>
+    <string name="home_menu">打开菜单 ›</string>
+
+    <!-- 切换面板 -->
+    <string name="panel_my_apps">我的应用</string>
+    <string name="panel_add">添加应用</string>
+    <string name="panel_add_sub">填地址，自动认出系统类型</string>
+    <string name="panel_settings">设置</string>
+    <string name="panel_empty">还没有应用\n点下面「添加应用」开始</string>
+    <string name="panel_close">收起菜单</string>
+
+    <!-- 应用行 -->
+    <string name="row_logged_in">已登录</string>
+    <string name="row_plain">网页应用</string>
+    <string name="row_actions">应用操作</string>
+    <string name="action_rename">重命名</string>
+    <string name="action_delete">删除应用</string>
+    <string name="action_relogin">重新登录 / 换账号</string>
+    <string name="action_edit">修改地址与登录</string>
+    <string name="action_reload">刷新页面</string>
+    <string name="action_login">登录</string>
+    <string name="delete_confirm">删除后本地登录信息也会清掉，确定删除「%1$s」？</string>
+    <string name="cancel">取消</string>
+    <string name="save">保存</string>
+
+    <!-- 添加应用 -->
+    <string name="add_title">添加应用</string>
+    <string name="add_sub">填服务器地址即可，账号密码按那个系统自己校验</string>
+    <string name="hint_address">服务器地址，如 192.168.1.190:8080</string>
+    <string name="hint_user">账号</string>
+    <string name="hint_pass">密码</string>
+    <string name="remember">记住密码</string>
+    <string name="find_lan">发现局域网设备</string>
+    <string name="finding_lan">正在搜索局域网…</string>
+    <string name="btn_login_add">登录并添加</string>
+    <string name="relogin_title">重新登录</string>
+    <string name="edit_title">修改应用</string>
+    <string name="edit_sub">地址已填好，改完点下面「保存」</string>
+    <string name="relogin_sub">地址、账号和密码已自动填好，改完点下面「登录」</string>
+    <string name="saved_login">已重新登录：%1$s</string>
+    <string name="probe_idle">填地址后自动识别是什么系统</string>
+    <string name="probe_busy">正在识别…</string>
+    <string name="probe_fail">识别失败：地址可能不通</string>
+    <string name="probe_ok">已识别：%1$s</string>
+
+    <!-- 发现页 -->
+    <string name="discover_title">发现局域网内的系统</string>
+    <string name="discovering">正在扫描局域网…</string>
+    <string name="discover_empty">没找到。\n请确认：① 同一 Wi-Fi；② 服务在跑；③ 或手动填 IP:端口</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_name">应用名称</string>
+    <string name="settings_name_note">只改 App 里显示的名字；桌面图标名要重新打包</string>
+    <string name="settings_update">检查 App 更新</string>
+    <string name="settings_back">返回键</string>
+    <string name="settings_handle">左侧悬浮箭头</string>
+    <string name="settings_about">关于</string>
+    <string name="back_web">后退优先</string>
+    <string name="back_exit">直接退出</string>
+
+    <!-- 其它 -->
+    <string name="relogin_needed">登录已失效，请重新登录</string>
+    <string name="login_ok">已添加</string>
+    <string name="error_prefix">出错了：%1$s</string>
+    <string name="exit_hint">再按一次退出应用</string>
+</resources>
