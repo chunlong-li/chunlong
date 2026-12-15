@@ -3,4 +3,6 @@
     <!-- 更新包下载到这个目录，通过 FileProvider 暴露给安装器 -->
     <external-cache-path name="updates" path="updates/" />
     <cache-path name="cache_updates" path="updates/" />
+    <!-- 应用内下载的文件（下载管理里「打开」时暴露给查看器/安装器） -->
+    <files-path name="downloads" path="downloads/" />
 </paths>

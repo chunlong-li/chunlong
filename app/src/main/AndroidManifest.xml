@@ -32,6 +32,11 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".DownloadsActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Chunlong.Plain" />
+
+        <activity
             android:name=".AppSettingsActivity"
             android:exported="false"
             android:theme="@style/Theme.Chunlong.Plain" />

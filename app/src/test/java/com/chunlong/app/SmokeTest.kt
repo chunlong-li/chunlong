@@ -20,6 +20,18 @@ import org.robolectric.shadows.ShadowLooper
 @Config(sdk = [33])
 class SmokeTest {
 
+    /** 让 RecyclerView 真的量一遍、布局一遍，然后取第一行（Robolectric 里不会自动布局） */
+    private fun firstRow(a: MainActivity): View {
+        val rv = a.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvApps)
+        rv.measure(
+            View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY)
+        )
+        rv.layout(0, 0, 1080, 2000)
+        ShadowLooper.idleMainLooper()
+        return rv.getChildAt(0)
+    }
+
     /** 在对话框里找第一个 ListView（setItems 的菜单） */
     private fun firstListView(v: View): android.widget.ListView? {
         if (v is android.widget.ListView) return v
@@ -83,9 +95,9 @@ class SmokeTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         ShadowLooper.idleMainLooper()
 
-        val box = a.findViewById<android.widget.LinearLayout>(R.id.appsBox)
-        assertTrue(box.childCount > 0)
-        box.getChildAt(0).performLongClick()
+        val row = firstRow(a)
+        assertNotNull("列表里应有应用行", row)
+        row.performLongClick()
         ShadowLooper.idleMainLooper()
 
         val menu = org.robolectric.shadows.ShadowDialog.getLatestDialog()
@@ -169,8 +181,7 @@ class SmokeTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         ShadowLooper.idleMainLooper()
 
-        val box = a.findViewById<android.widget.LinearLayout>(R.id.appsBox)
-        box.getChildAt(0).performLongClick()
+        firstRow(a).performLongClick()
         ShadowLooper.idleMainLooper()
         val menu = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!
         firstListView(menu.window!!.decorView)!!.performItemClick(null, 1, 1L)
@@ -199,8 +210,7 @@ class SmokeTest {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         ShadowLooper.idleMainLooper()
 
-        val box = a.findViewById<android.widget.LinearLayout>(R.id.appsBox)
-        box.getChildAt(0).performLongClick()
+        firstRow(a).performLongClick()
         ShadowLooper.idleMainLooper()
         val menu = org.robolectric.shadows.ShadowDialog.getLatestDialog()!!
         firstListView(menu.window!!.decorView)!!.performItemClick(null, 2, 2L)
@@ -213,8 +223,8 @@ class SmokeTest {
     fun 空列表时面板显示引导文案() {
         val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         ShadowLooper.idleMainLooper()
-        val box = a.findViewById<android.widget.LinearLayout>(R.id.appsBox)
-        assertTrue("应用列表容器应该有内容", box.childCount >= 1)
+        assertEquals(View.VISIBLE, a.findViewById<View>(R.id.tvEmpty).visibility)
+        assertEquals(View.GONE, a.findViewById<View>(R.id.rvApps).visibility)
     }
 
     @Test
@@ -265,6 +275,103 @@ class SmokeTest {
 
         AppStore.remove(a, e.id)
         assertEquals(0, AppStore.apps(a).size)
+    }
+
+    @Test
+    fun 拖动排序_顺序会按拖的结果排列() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val a = AppEntry(typeKey = AppType.ZUPU1.key, name = "族谱", base = "http://127.0.0.1:8080")
+        val b = AppEntry(typeKey = AppType.JIGONG.key, name = "记工", base = "http://127.0.0.1:8910")
+        val c = AppEntry(typeKey = AppType.KB.key, name = "知识库", base = "http://127.0.0.1:8090")
+        val adapter = AppListAdapter(ctx, {}, {}, {})
+        adapter.submit(listOf(a, b, c), null)
+
+        // 把第 1 个拖到最后
+        adapter.move(0, 2)
+        assertEquals(listOf("记工", "知识库", "族谱"), adapter.ordered().map { it.name })
+
+        // 再拖回最前
+        adapter.move(2, 0)
+        assertEquals(listOf("族谱", "记工", "知识库"), adapter.ordered().map { it.name })
+
+        // 顺序存下来后读出来还是这个顺序
+        AppStore.save(ctx, adapter.ordered())
+        assertEquals(listOf("族谱", "记工", "知识库"), AppStore.apps(ctx).map { it.name })
+    }
+
+    @Test
+    fun 下载支持断点续传_从已有字节继续() {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val payload = ByteArray(300 * 1024) { (it % 251).toByte() }
+
+        // 极简 HTTP 服务器（支持 Range，回 206）：Android 测试类路径里没有 com.sun.net.httpserver
+        val ss = java.net.ServerSocket(0)
+        val port = ss.localPort
+        val srv = Thread {
+            try {
+                while (true) {
+                    val sock = ss.accept()
+                    sock.use { sk ->
+                        val rd = sk.getInputStream().bufferedReader()
+                        rd.readLine() ?: return@use
+                        var range: String? = null
+                        while (true) {
+                            val h = rd.readLine() ?: break
+                            if (h.isEmpty()) break
+                            if (h.lowercase().startsWith("range:")) range = h.substringAfter(':').trim()
+                        }
+                        val out = sk.getOutputStream()
+                        if (range != null && range.startsWith("bytes=")) {
+                            val start = range.removePrefix("bytes=").substringBefore('-').toInt()
+                            val rest = payload.size - start
+                            out.write(("HTTP/1.1 206 Partial Content\r\n" +
+                                "Content-Range: bytes $start-${payload.size - 1}/${payload.size}\r\n" +
+                                "Content-Length: $rest\r\n" +
+                                "Content-Type: application/octet-stream\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray())
+                            out.write(payload, start, rest)
+                        } else {
+                            out.write(("HTTP/1.1 200 OK\r\n" +
+                                "Content-Length: ${payload.size}\r\n" +
+                                "Content-Type: application/octet-stream\r\n" +
+                                "Connection: close\r\n\r\n").toByteArray())
+                            out.write(payload)
+                        }
+                        out.flush()
+                    }
+                }
+            } catch (e: Exception) {
+                // 关服务器时 accept 抛异常，忽略
+            }
+        }.apply { isDaemon = true; start() }
+
+        try {
+            val rec = DownloadRecord(
+                url = "http://127.0.0.1:$port/file.bin", fileName = "file.bin",
+                status = DownloadRecord.STATUS_FAILED, done = 100_000L
+            )
+            // 先造一个「下了一半」的本地文件
+            DownloadStore.fileFor(ctx, rec).apply {
+                parentFile?.mkdirs()
+                java.io.FileOutputStream(this).use { it.write(payload, 0, 100_000) }
+            }
+            DownloadStore.upsert(ctx, rec)
+
+            Downloader.resume(ctx, rec)
+
+            var status = ""
+            val deadline = System.currentTimeMillis() + 10000
+            while (System.currentTimeMillis() < deadline) {
+                status = DownloadStore.records(ctx).firstOrNull { it.id == rec.id }?.status.orEmpty()
+                if (status == DownloadRecord.STATUS_DONE) break
+                Thread.sleep(50)
+            }
+            assertEquals(DownloadRecord.STATUS_DONE, status)
+            val got = DownloadStore.fileFor(ctx, rec).readBytes()
+            assertTrue("应该正好是原文件（没多没少）", got.contentEquals(payload))
+        } finally {
+            runCatching { ss.close() }
+        }
     }
 
     @Test

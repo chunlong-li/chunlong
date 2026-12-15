@@ -9,9 +9,24 @@
 
     <!-- 切换面板 -->
     <string name="panel_my_apps">我的应用</string>
+    <string name="panel_sort_hint">按住 ≡ 拖动排序</string>
+    <string name="action_drag">拖动排序</string>
     <string name="panel_add">添加应用</string>
     <string name="panel_add_sub">填地址，自动认出系统类型</string>
     <string name="panel_settings">设置</string>
+    <string name="downloads_entry">下载管理</string>
+    <string name="downloads_title">下载管理</string>
+    <string name="downloads_all">全部</string>
+    <string name="downloads_empty">还没有下载过文件\n在应用里点下载链接就会出现在这里</string>
+    <string name="downloads_open">打开</string>
+    <string name="downloads_resume">继续下载</string>
+    <string name="downloads_delete">删除</string>
+    <string name="downloads_running">下载中 %1$d%%</string>
+    <string name="downloads_failed">下载失败</string>
+    <string name="downloads_deleted">已删除</string>
+    <string name="downloads_started">开始下载：%1$s</string>
+    <string name="downloads_unsupported">网页内生成的下载暂不支持</string>
+    <string name="downloads_missing">文件已经不在了</string>
     <string name="panel_empty">还没有应用\n点下面「添加应用」开始</string>
     <string name="panel_close">收起菜单</string>
 

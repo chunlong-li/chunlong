@@ -51,6 +51,8 @@ class MainActivity : AppCompatActivity() {
     private var currentId: String? = null
     private var panelOpen = false
     private var exitArmed = false
+    private lateinit var listAdapter: AppListAdapter
+    private lateinit var touchHelper: androidx.recyclerview.widget.ItemTouchHelper
 
     private val addLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -83,6 +85,7 @@ class MainActivity : AppCompatActivity() {
         b.root.clipChildren = false
         b.root.clipToPadding = false
 
+        setupAppList()      // 必须在第一次 reloadApps 之前（它会刷列表）
         reloadApps()
 
         // 面板宽度：小屏不至于占满，大屏不至于太窄
@@ -105,6 +108,9 @@ class MainActivity : AppCompatActivity() {
         b.scrim.setOnClickListener { closePanel() }
         b.panel.btnPanelClose.setOnClickListener { closePanel() }
         b.panel.rowAdd.setOnClickListener { addApp() }
+        b.panel.rowDownloads.setOnClickListener {
+            startActivity(Intent(this, DownloadsActivity::class.java))
+        }
         b.panel.rowSettings.setOnClickListener {
             startActivity(Intent(this, AppSettingsActivity::class.java))
         }
@@ -124,8 +130,54 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) { onShellBack() }
     }
 
+    /**
+     * 登录态巡检脚本：页面上出现了**可见的密码框** = 在要登录了。
+     * 有些站的登录页不一定改 URL（SPA 用 hash 路由），只看 URL 会漏；
+     * 只看 DOM 又容易被隐藏的登录表单误判，所以判断「可见」。
+     */
+    private val loginProbeJs = """(function(){try{
+      var ps=document.querySelectorAll('input[type=password]');
+      for(var i=0;i<ps.length;i++){
+        var p=ps[i], r=p.getBoundingClientRect(), s=getComputedStyle(p);
+        if(r.width>0&&r.height>0&&s.display!=='none'&&s.visibility!=='hidden'&&Number(s.opacity||1)>0) return 'login';
+      }
+      return 'ok';
+    }catch(e){return 'ok'}})()"""
+
+    private var loginSeenCount = 0
+    private val reloginNotified = HashSet<String>()
+
+    private val loginWatch = object : Runnable {
+        override fun run() {
+            if (!isFinishing && this@MainActivity::b.isInitialized) {
+                val id = currentId
+                val e = id?.let { fresh(it) }
+                val wv = id?.let { pages[it] }
+                if (e != null && wv != null && e.type.login != LoginKind.NONE && wv.visibility == View.VISIBLE) {
+                    wv.evaluateJavascript(loginProbeJs) { raw ->
+                        val r = (raw ?: "").trim('"').trim()
+                        if (r == "login") {
+                            // 连续两次看到登录框才动手，免得页面加载中途误判
+                            loginSeenCount++
+                            if (loginSeenCount >= 2) {
+                                loginSeenCount = 0
+                                relogin(e, silent = true)
+                            }
+                        } else {
+                            loginSeenCount = 0
+                            reloginNotified.remove(e.id)
+                        }
+                    }
+                }
+            }
+            ui.postDelayed(this, 3000)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        ui.removeCallbacks(loginWatch)
+        ui.postDelayed(loginWatch, 2000)
         Net.allowSelfSigned = Prefs.allowSelfSigned(this)
         // 设置里可能改了名字 / 箭头开关
         b.tvHomeTitle.text = Prefs.appTitle(this)
@@ -141,89 +193,75 @@ class MainActivity : AppCompatActivity() {
         apps.clear()
         apps.addAll(AppStore.apps(this))
         b.tvHomeHint.text = getString(if (apps.isEmpty()) R.string.home_hint else R.string.home_hint_multi)
+        val n = DownloadStore.records(this).size
+        b.panel.tvDownloadCount.text = if (n > 0) n.toString() else ""
         buildRows()
     }
 
-    private fun buildRows() {
-        b.panel.appsBox.removeAllViews()
-        if (apps.isEmpty()) {
-            val tv = TextView(this).apply {
-                text = getString(R.string.panel_empty)
-                setTextColor(0xFF7A6A56.toInt())
-                textSize = 13f
-                setLineSpacing(dp(4).toFloat(), 1f)
-                setPadding(dp(6), dp(16), dp(6), dp(16))
+    /** 列表 + 拖拽排序：只有按住「≡」才起拖，其它位置长按仍是操作菜单 */
+    private fun setupAppList() {
+        listAdapter = AppListAdapter(
+            ctx = this,
+            onOpen = { showApp(it) },
+            onActions = { appActions(it) },
+            onStartDrag = { vh ->
+                b.panel.rvApps.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                touchHelper.startDrag(vh)
             }
-            b.panel.appsBox.addView(tv)
-            return
-        }
-        for (e in apps) b.panel.appsBox.addView(rowFor(e))
+        )
+        b.panel.rvApps.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        b.panel.rvApps.adapter = listAdapter
+        b.panel.rvApps.itemAnimator?.changeDuration = 120
+
+        touchHelper = androidx.recyclerview.widget.ItemTouchHelper(object :
+            androidx.recyclerview.widget.ItemTouchHelper.Callback() {
+            override fun getMovementFlags(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                vh: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ) = makeMovementFlags(
+                androidx.recyclerview.widget.ItemTouchHelper.UP or
+                    androidx.recyclerview.widget.ItemTouchHelper.DOWN,
+                0
+            )
+
+            // 长按不进入拖拽：长按留给「改名/改地址/删除」菜单
+            override fun isLongPressDragEnabled() = false
+
+            override fun onMove(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                vh: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                target: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ): Boolean = listAdapter.move(vh.bindingAdapterPosition, target.bindingAdapterPosition)
+
+            override fun onSwiped(
+                vh: androidx.recyclerview.widget.RecyclerView.ViewHolder,
+                direction: Int
+            ) {}
+
+            override fun clearView(
+                rv: androidx.recyclerview.widget.RecyclerView,
+                vh: androidx.recyclerview.widget.RecyclerView.ViewHolder
+            ) {
+                super.clearView(rv, vh)
+                persistOrder()
+            }
+        })
+        touchHelper.attachToRecyclerView(b.panel.rvApps)
     }
 
-    private fun rowFor(e: AppEntry): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = ContextCompat.getDrawable(
-                this@MainActivity,
-                if (e.id == currentId) R.drawable.bg_app_row_current else R.drawable.bg_app_row
-            )
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(8) }
-            isClickable = true
-            isFocusable = true
-        }
+    /** 拖完落盘：数组顺序就是显示顺序 */
+    private fun persistOrder() {
+        val ordered = listAdapter.ordered()
+        if (ordered.isEmpty()) return
+        apps.clear()
+        apps.addAll(ordered)
+        AppStore.save(this, ordered)
+    }
 
-        val icon = TextView(this).apply {
-            text = e.type.letter
-            setTextColor(Color.WHITE)
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setBackgroundResource(R.drawable.bg_icon)
-            backgroundTintList = ColorStateList.valueOf(e.type.color)
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-        }
-        row.addView(icon)
-
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { marginStart = dp(12) }
-        }
-        col.addView(TextView(this).apply {
-            text = e.name
-            setTextColor(0xFFF2E9DB.toInt())
-            textSize = 15f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        val sub = if (e.user.isNotBlank()) {
-            e.type.label + " · " + e.user
-        } else {
-            e.base.removePrefix("http://").removePrefix("https://").trimEnd('/')
-        }
-        col.addView(TextView(this).apply {
-            text = sub
-            setTextColor(0xFFA69885.toInt())
-            textSize = 11f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(0, dp(2), 0, 0)
-        })
-        row.addView(col)
-
-        row.addView(TextView(this).apply {
-            text = if (e.id == currentId) "✓" else "›"
-            setTextColor(if (e.id == currentId) 0xFF10B981.toInt() else 0xFF7A6A56.toInt())
-            textSize = 16f
-        })
-
-        row.setOnClickListener { showApp(e) }
-        row.setOnLongClickListener { appActions(e); true }
-        return row
+    private fun buildRows() {
+        b.panel.tvEmpty.visibility = if (apps.isEmpty()) View.VISIBLE else View.GONE
+        b.panel.rvApps.visibility = if (apps.isEmpty()) View.GONE else View.VISIBLE
+        listAdapter.submit(apps, currentId)
     }
 
     private fun addApp() {
@@ -360,7 +398,7 @@ class MainActivity : AppCompatActivity() {
         b.webHost.visibility = View.VISIBLE
         b.home.visibility = View.GONE
         if (wv.url == null) wv.loadUrl(e.base)
-        buildRows()
+        listAdapter.setCurrent(e.id)
         closePanel()
     }
 
@@ -384,7 +422,7 @@ class MainActivity : AppCompatActivity() {
         for (v in pages.values) v.visibility = View.GONE
         b.webHost.visibility = View.GONE
         b.home.visibility = View.VISIBLE
-        buildRows()
+        listAdapter.setCurrent(null)
     }
 
     /**
@@ -436,7 +474,28 @@ class MainActivity : AppCompatActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             mediaPlaybackRequiresUserGesture = false
         }
-        wv.webChromeClient = object : WebChromeClient() {}
+        wv.webChromeClient = object : WebChromeClient() {
+            // <input type="file"> 上传：打开系统文件选择器
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: android.webkit.ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                fileChooserCallback?.onReceiveValue(null)
+                fileChooserCallback = filePathCallback
+                return openFileChooser(fileChooserParams)
+            }
+        }
+        // 下载链接：交给内置下载器（记录进「下载管理」）
+        wv.setDownloadListener { url, _ua, disposition, mime, length ->
+            if (url.isNullOrBlank()) return@setDownloadListener
+            if (url.startsWith("blob:") || url.startsWith("data:")) {
+                toast(getString(R.string.downloads_unsupported))
+                return@setDownloadListener
+            }
+            val rec = Downloader.enqueue(this, e.id, e.name, url, disposition, mime, length)
+            toast(getString(R.string.downloads_started, rec.fileName))
+        }
         wv.webViewClient = object : WebViewClient() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
@@ -445,14 +504,14 @@ class MainActivity : AppCompatActivity() {
                 if (cur.type == AppType.ZUPU1) {
                     if (url.contains("/login")) {
                         // 被顶号 / token 过期：有保存密码就静默重登一次
-                        relogin(cur)
+                        relogin(cur, silent = true)
                         return
                     }
                     if (!injected.contains(cur.id) && cur.token.isNotBlank()) {
                         injectZupuToken(view, cur)
                     }
                 } else if (url.contains("/login") || url.contains("#/login")) {
-                    relogin(cur)
+                    relogin(cur, silent = true)
                 }
             }
 
@@ -508,11 +567,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** 登录失效后自动重登：用保存的密码；没存就让用户长按手动登 */
-    private fun relogin(e: AppEntry) {
+    private fun relogin(e: AppEntry, silent: Boolean = false) {
         if (!reloginBusy.add(e.id)) return
         if (e.pass.isBlank()) {
             reloginBusy.remove(e.id)
-            toast("登录已失效，长按应用点「重新登录」")
+            if (!silent || reloginNotified.add(e.id)) {
+                toast("登录已失效，长按应用点「重新登录」")
+            }
             return
         }
         Thread {
@@ -564,9 +625,65 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    // ───────────── 上传：<input type=file> ─────────────
+
+    private var fileChooserCallback: android.webkit.ValueCallback<Array<Uri>>? = null
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val cb = fileChooserCallback
+        fileChooserCallback = null
+        if (cb == null) return@registerForActivityResult
+        if (res.resultCode != Activity.RESULT_OK) {
+            cb.onReceiveValue(null)
+            return@registerForActivityResult
+        }
+        val data = res.data
+        val uris: Array<Uri>? = when {
+            data?.clipData != null && data.clipData!!.itemCount > 0 ->
+                Array(data.clipData!!.itemCount) { i -> data.clipData!!.getItemAt(i).uri }
+            data?.data != null -> arrayOf(data.data!!)
+            else -> null
+        }
+        cb.onReceiveValue(uris)
+    }
+
+    private fun openFileChooser(params: WebChromeClient.FileChooserParams?): Boolean {
+        val mimes = params?.acceptTypes.orEmpty()
+            .map { it.trim() }
+            .filter { it.contains("/") }        // "image/*" 这种；".pdf" 之类的扩展名忽略
+        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            when {
+                mimes.size == 1 -> type = mimes[0]
+                mimes.isNotEmpty() -> {
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, mimes.toTypedArray())
+                }
+                else -> type = "*/*"
+            }
+            putExtra(
+                Intent.EXTRA_ALLOW_MULTIPLE,
+                params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+            )
+        }
+        return try {
+            fileChooserLauncher.launch(Intent.createChooser(intent, "选择文件"))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     // ───────────── 小工具 ─────────────
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    override fun onPause() {
+        ui.removeCallbacks(loginWatch)
+        super.onPause()
+    }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
